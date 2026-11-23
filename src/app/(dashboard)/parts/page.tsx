@@ -13,6 +13,7 @@ import {
   Minus,
   PlusIcon,
   ListPlus,
+  FolderPlus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -70,6 +71,12 @@ export default function PartsPage() {
   const [batchItems, setBatchItems] = useState<Omit<Part, "id">[]>([{ ...defaultForm }]);
   const [saving, setSaving] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [showCatModal, setShowCatModal] = useState(false);
+  const [catName, setCatName] = useState("");
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [catSaving, setCatSaving] = useState(false);
+  const [catError, setCatError] = useState("");
+  const [catDeleteTarget, setCatDeleteTarget] = useState<Category | null>(null);
 
   const fetchParts = async () => {
     setLoading(true);
@@ -99,7 +106,8 @@ export default function PartsPage() {
 
   useEffect(() => {
     fetchParts();
-    fetch("/api/part-categories").then((r) => r.json()).then((d) => setCategories(Array.isArray(d) ? d : [])).catch(() => {});
+    fetchCategories();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const filteredParts = parts.filter(
@@ -110,6 +118,79 @@ export default function PartsPage() {
 
   const getCategoryName = (id: string) =>
     categories.find((c) => c.id === id)?.name ?? "ไม่ระบุ";
+
+  const fetchCategories = async () => {
+    try {
+      const res = await fetch("/api/part-categories");
+      if (res.ok) {
+        const d = await res.json();
+        setCategories(Array.isArray(d) ? d : []);
+      }
+    } catch {
+      console.error("Failed to fetch categories");
+    }
+  };
+
+  const openCatAdd = () => {
+    setEditingCatId(null);
+    setCatName("");
+    setCatError("");
+    setShowCatModal(true);
+  };
+
+  const openCatEdit = (cat: Category) => {
+    setEditingCatId(cat.id);
+    setCatName(cat.name);
+    setCatError("");
+    setShowCatModal(true);
+  };
+
+  const saveCategory = async () => {
+    if (!catName.trim()) {
+      setCatError("กรุณากรอกชื่อหมวดหมู่");
+      return;
+    }
+    setCatSaving(true);
+    setCatError("");
+    try {
+      const res = await fetch(
+        editingCatId ? `/api/part-categories/${editingCatId}` : "/api/part-categories",
+        {
+          method: editingCatId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: catName.trim() }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCatError(data.error || "บันทึกไม่สำเร็จ");
+        return;
+      }
+      await fetchCategories();
+      setShowCatModal(false);
+    } catch {
+      setCatError("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
+  const deleteCategory = async (id: string) => {
+    try {
+      const res = await fetch(`/api/part-categories/${id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCatError(data.error || "ลบไม่สำเร็จ");
+        setCatDeleteTarget(null);
+        return;
+      }
+      await fetchCategories();
+      setCatDeleteTarget(null);
+    } catch {
+      setCatError("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+      setCatDeleteTarget(null);
+    }
+  };
 
   const openAdd = () => {
     setEditingPart(null);
@@ -269,6 +350,13 @@ export default function PartsPage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={openCatAdd}
+            className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-card-foreground rounded-lg hover:bg-muted transition-colors"
+          >
+            <FolderPlus className="h-4 w-4" />
+            จัดการหมวดหมู่
+          </button>
           <button
             onClick={openBatchAdd}
             className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-card-foreground rounded-lg hover:bg-muted transition-colors"
@@ -707,6 +795,125 @@ export default function PartsPage() {
               </button>
               <button
                 onClick={() => handleDelete(deleteTarget.id)}
+                className="flex-1 px-4 py-2.5 text-sm font-medium rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
+              >
+                ลบ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCatModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-md shadow-xl">
+            <div className="flex items-center justify-between p-4 border-b border-border">
+              <h2 className="text-lg font-semibold">จัดการหมวดหมู่อะไหล่</h2>
+              <button
+                onClick={() => {
+                  setShowCatModal(false);
+                  setCatError("");
+                }}
+                className="p-1 rounded-lg hover:bg-muted transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              <div className="space-y-2">
+                <label className="block text-sm font-medium">
+                  {editingCatId ? "แก้ไขชื่อหมวดหมู่" : "เพิ่มหมวดหมู่ใหม่"}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={catName}
+                    onChange={(e) => setCatName(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && saveCategory()}
+                    className="flex-1 px-3 py-2 bg-background border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                    placeholder="เช่น เครื่องยนต์, ช่วงล่าง, ไฟฟ้า..."
+                  />
+                  <button
+                    onClick={saveCategory}
+                    disabled={catSaving}
+                    className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
+                  >
+                    {catSaving ? "กำลังบันทึก..." : editingCatId ? "บันทึก" : "เพิ่ม"}
+                  </button>
+                </div>
+                {catError && <p className="text-xs text-destructive">{catError}</p>}
+              </div>
+
+              <div className="border-t border-border pt-3">
+                <p className="text-xs font-medium text-muted-foreground mb-2">
+                  รายการหมวดหมู่ ({categories.length})
+                </p>
+                <div className="max-h-60 overflow-y-auto space-y-1">
+                  {categories.length === 0 && (
+                    <p className="text-sm text-muted-foreground py-2">ยังไม่มีหมวดหมู่</p>
+                  )}
+                  {categories.map((cat) => (
+                    <div
+                      key={cat.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+                    >
+                      <span className="text-sm truncate">{cat.name}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => openCatEdit(cat)}
+                          className="p-1.5 rounded hover:bg-muted transition-colors"
+                          title="แก้ไข"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setCatError("");
+                            setCatDeleteTarget(cat);
+                          }}
+                          className="p-1.5 rounded text-destructive hover:bg-destructive/10 transition-colors"
+                          title="ลบ"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {catDeleteTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-sm shadow-xl">
+            <div className="p-6 text-center space-y-3">
+              <div className="mx-auto w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center">
+                <Trash2 className="h-6 w-6 text-destructive" />
+              </div>
+              <h3 className="text-lg font-semibold">ยืนยันการลบ</h3>
+              <p className="text-sm text-muted-foreground">
+                ต้องการลบหมวดหมู่{" "}
+                <span className="font-medium text-foreground">{catDeleteTarget.name}</span>{" "}
+                หรือไม่?
+              </p>
+              {catError && <p className="text-xs text-destructive">{catError}</p>}
+            </div>
+            <div className="flex items-center gap-3 p-4 border-t border-border">
+              <button
+                onClick={() => {
+                  setCatDeleteTarget(null);
+                  setCatError("");
+                }}
+                className="flex-1 px-4 py-2.5 text-sm font-medium rounded-lg border border-border hover:bg-muted transition-colors"
+              >
+                ยกเลิก
+              </button>
+              <button
+                onClick={() => deleteCategory(catDeleteTarget.id)}
                 className="flex-1 px-4 py-2.5 text-sm font-medium rounded-lg bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-colors"
               >
                 ลบ
