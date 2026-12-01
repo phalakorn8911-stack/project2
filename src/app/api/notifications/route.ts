@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { requireAuth } from "@/lib/api-auth"
 
 export async function GET() {
   try {
@@ -33,6 +34,21 @@ export async function GET() {
     )
   } catch (error) {
     console.error("Notifications API error:", error)
+    return NextResponse.json({ error: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์" }, { status: 500 })
+  }
+}
+
+export async function PATCH() {
+  const { session, error } = await requireAuth()
+  if (error) return error
+  try {
+    const result = await prisma.notification.updateMany({
+      where: { userId: session!.user.id, isRead: false },
+      data: { isRead: true },
+    })
+    return NextResponse.json({ ok: true, updated: result.count })
+  } catch (error) {
+    console.error("Mark all notifications read error:", error)
     return NextResponse.json({ error: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์" }, { status: 500 })
   }
 }
