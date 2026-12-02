@@ -56,3 +56,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์" }, { status: 500 })
   }
 }
+
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { session, error } = await requireAuth()
+  if (error) return error
+  try {
+    const { id } = await params
+    await prisma.maintenanceSchedule.delete({ where: { id } })
+    return NextResponse.json({ ok: true })
+  } catch (error: any) {
+    console.error("Delete maintenance schedule error:", error)
+    if (error.code === "P2025") {
+      return NextResponse.json({ error: "ไม่พบรายการที่ต้องการลบ" }, { status: 404 })
+    }
+    return NextResponse.json({ error: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์" }, { status: 500 })
+  }
+}

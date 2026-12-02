@@ -92,6 +92,8 @@ export default function MaintenancePlansPage() {
   const [availableVehicles, setAvailableVehicles] = useState<Vehicle[]>([])
   const [selectedVehicleId, setSelectedVehicleId] = useState("")
   const [addSaving, setAddSaving] = useState(false)
+  const [deleteScheduleTarget, setDeleteScheduleTarget] = useState<PlanSchedule | null>(null)
+  const [deletingSchedule, setDeletingSchedule] = useState(false)
 
   const fetchPlans = async () => {
     try {
@@ -277,6 +279,25 @@ export default function MaintenancePlansPage() {
   const openPlanDetail = (plan: MaintenancePlan) => {
     setSelectedPlan(plan)
     fetchPlanSchedules(plan.id)
+  }
+
+  const handleDeleteSchedule = async () => {
+    if (!deleteScheduleTarget) return
+    setDeletingSchedule(true)
+    try {
+      const res = await fetch(`/api/maintenance-schedules/${deleteScheduleTarget.id}`, {
+        method: "DELETE",
+      })
+      if (res.ok) {
+        setPlanSchedules((prev) => prev.filter((s) => s.id !== deleteScheduleTarget.id))
+        setDeleteScheduleTarget(null)
+        fetchPlans()
+      }
+    } catch (e) {
+      console.error("Failed to delete schedule", e)
+    } finally {
+      setDeletingSchedule(false)
+    }
   }
 
   if (loading) {
@@ -721,6 +742,16 @@ export default function MaintenancePlansPage() {
                         {s.lastPerformedDate && <p>ทำล่าสุด: {new Date(s.lastPerformedDate).toLocaleDateString("th-TH")}</p>}
                         {s.nextDueDate ? <p>รอบถัดไป: {new Date(s.nextDueDate).toLocaleDateString("th-TH")}</p> : <p>รอบถัดไป: ยังไม่กำหนด</p>}
                         <span className={cn("inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium mt-1", st.className)}>{st.label}</span>
+                        <div className="mt-1.5">
+                          <button
+                            onClick={() => setDeleteScheduleTarget(s)}
+                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-destructive hover:bg-destructive/10 transition-colors"
+                            title="ลบรถออกจากแผน"
+                          >
+                            <Trash2 className="size-3" />
+                            ลบ
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )
@@ -757,6 +788,39 @@ export default function MaintenancePlansPage() {
                 className="rounded-lg bg-destructive px-4 py-2 text-sm text-destructive-foreground hover:bg-destructive/90 transition-colors"
               >
                 ลบ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleteScheduleTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50">
+          <div className="rounded-xl border border-border bg-card p-6 shadow-lg max-w-sm w-full mx-4">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="rounded-full bg-destructive/10 p-2">
+                <Trash2 className="h-5 w-5 text-destructive" />
+              </div>
+              <div>
+                <h3 className="font-semibold">ยืนยันการลบตารางซ่อมบำรุง</h3>
+                <p className="text-sm text-muted-foreground">
+                  ต้องการลบ &ldquo;{deleteScheduleTarget.registrationNumber}&rdquo; ออกจากแผนนี้ใช่หรือไม่?
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setDeleteScheduleTarget(null)}
+                disabled={deletingSchedule}
+                className="rounded-lg border border-border px-4 py-2 text-sm hover:bg-accent transition-colors disabled:opacity-50"
+              >
+                ยกเลิก
+              </button>
+              <button
+                onClick={handleDeleteSchedule}
+                disabled={deletingSchedule}
+                className="rounded-lg bg-destructive px-4 py-2 text-sm text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50"
+              >
+                {deletingSchedule ? "กำลังลบ..." : "ลบ"}
               </button>
             </div>
           </div>
