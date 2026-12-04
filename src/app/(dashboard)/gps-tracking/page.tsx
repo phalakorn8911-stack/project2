@@ -461,6 +461,21 @@ export default function GPSTrackingPage() {
   const [locations, setLocations] = useState<DriverLocation[]>([])
   const [loading, setLoading] = useState(true)
   const [autoRefresh, setAutoRefresh] = useState(true)
+  const [showAddPoint, setShowAddPoint] = useState(false)
+  const [drivers, setDrivers] = useState<any[]>([])
+  const [vehicles, setVehicles] = useState<any[]>([])
+  const [pointSaving, setPointSaving] = useState(false)
+  const [pointError, setPointError] = useState<string | null>(null)
+  const [locating, setLocating] = useState(false)
+  const [pointForm, setPointForm] = useState({
+    driverId: "",
+    vehicleId: "",
+    latitude: "",
+    longitude: "",
+    speed: "0",
+    heading: "0",
+    accuracy: "0",
+  })
 
   const fetchData = async () => {
     try {
@@ -475,6 +490,85 @@ export default function GPSTrackingPage() {
 
   useEffect(() => { fetchData(); if (!autoRefresh) return; const i = setInterval(fetchData, 30000); return () => clearInterval(i) }, [autoRefresh])
 
+  useEffect(() => {
+    fetch("/api/drivers").then(r => r.ok ? r.json() : []).then(d => setDrivers(Array.isArray(d) ? d : [])).catch(() => {})
+    fetch("/api/vehicles").then(r => r.ok ? r.json() : []).then(d => setVehicles(Array.isArray(d) ? d : d?.vehicles ?? [])).catch(() => {})
+  }, [])
+
+  const openAddPoint = () => {
+    setPointForm({
+      driverId: drivers[0]?.id || "",
+      vehicleId: vehicles[0]?.id || "",
+      latitude: "",
+      longitude: "",
+      speed: "0",
+      heading: "0",
+      accuracy: "0",
+    })
+    setPointError(null)
+    setShowAddPoint(true)
+  }
+
+  const useCurrentLocation = () => {
+    if (!navigator.geolocation) { setPointError("เบราว์เซอร์ไม่รองรับ GPS"); return }
+    setLocating(true)
+    setPointError(null)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setPointForm((f) => ({
+          ...f,
+          latitude: pos.coords.latitude.toFixed(6),
+          longitude: pos.coords.longitude.toFixed(6),
+          speed: String(Math.round(pos.coords.speed ?? 0)),
+          heading: String(Math.round(pos.coords.heading ?? 0)),
+          accuracy: String(Math.round(pos.coords.accuracy ?? 0)),
+        }))
+        setLocating(false)
+      },
+      (err) => {
+        setPointError(err.code === 1 ? "กรุณาเปิดสิทธิ์ location" : "ไม่สามารถระบุตำแหน่งได้")
+        setLocating(false)
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    )
+  }
+
+  const savePoint = async () => {
+    if (!pointForm.driverId || !pointForm.vehicleId) { setPointError("กรุณาเลือกพลขับและรถ"); return }
+    const lat = parseFloat(pointForm.latitude)
+    const lng = parseFloat(pointForm.longitude)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) { setPointError("กรุณากรอกละติจูด/ลองจิจูดให้ถูกต้อง"); return }
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) { setPointError("พิกัดไม่ถูกต้อง (ละติจูด -90..90, ลองจิจูด -180..180)"); return }
+    setPointSaving(true)
+    setPointError(null)
+    try {
+      const res = await fetch("/api/gps-tracking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          driverId: pointForm.driverId,
+          vehicleId: pointForm.vehicleId,
+          latitude: lat,
+          longitude: lng,
+          speed: Number(pointForm.speed) || 0,
+          heading: Number(pointForm.heading) || 0,
+          accuracy: Number(pointForm.accuracy) || 0,
+        }),
+      })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        setPointError(body.error || "บันทึกไม่สำเร็จ")
+        return
+      }
+      setShowAddPoint(false)
+      fetchData()
+    } catch {
+      setPointError("ไม่สามารถบันทึกได้ - ตรวจสอบอินเทอร์เน็ต")
+    } finally {
+      setPointSaving(false)
+    }
+  }
+
   const totalDistance = useMemo(() => locations.reduce((s, l) => s + l.distance, 0), [locations])
   const totalPoints = useMemo(() => locations.reduce((s, l) => s + l.points.length, 0), [locations])
 
@@ -482,7 +576,14 @@ export default function GPSTrackingPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div><h1 className="text-xl font-bold text-card-foreground">ติดตามรถ GPS</h1><p className="text-sm text-muted-foreground">ติดตามตำแหน่งรถแบบเรียลไทม์</p></div>
-        {tab === "map" && <button onClick={() => setAutoRefresh(!autoRefresh)} className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition-colors", autoRefresh ? "border-success/30 bg-success/10 text-success" : "border-border text-muted-foreground")}><RefreshCw className={cn("size-3", autoRefresh && "animate-spin")} /> {autoRefresh ? "อัตโนมัติ (30 วินาที)" : "ปิด"}</button>}
+        {tab === "map" && (
+          <div className="flex items-center gap-2">
+            <button onClick={openAddPoint} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity">
+              <Plus className="size-3" /> เพิ่มจุด GPS
+            </button>
+            <button onClick={() => setAutoRefresh(!autoRefresh)} className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition-colors", autoRefresh ? "border-success/30 bg-success/10 text-success" : "border-border text-muted-foreground")}><RefreshCw className={cn("size-3", autoRefresh && "animate-spin")} /> {autoRefresh ? "อัตโนมัติ (30 วินาที)" : "ปิด"}</button>
+          </div>
+        )}
       </div>
 
       <div className="flex gap-1 rounded-xl border border-border bg-card p-1">
@@ -542,6 +643,76 @@ export default function GPSTrackingPage() {
 
       {tab === "trips" && <TripsTab session={session} />}
       {tab === "fuel" && <FuelManagement session={session} />}
+
+      {showAddPoint && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="bg-card rounded-xl border border-border shadow-xl w-full max-w-lg mx-4 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <MapPin className="size-4 text-primary" />
+                <h3 className="text-lg font-semibold text-card-foreground">เพิ่มจุด GPS</h3>
+              </div>
+              <button onClick={() => setShowAddPoint(false)} className="text-muted-foreground hover:text-foreground"><X className="size-5" /></button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">พลขับ *</label>
+                <select value={pointForm.driverId} onChange={(e) => setPointForm({ ...pointForm, driverId: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50">
+                  <option value="">-- เลือกพลขับ --</option>
+                  {drivers.map((d: any) => <option key={d.id} value={d.id}>{d.rank} {d.firstName} {d.lastName}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">รถ *</label>
+                <select value={pointForm.vehicleId} onChange={(e) => setPointForm({ ...pointForm, vehicleId: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50">
+                  <option value="">-- เลือกรถ --</option>
+                  {vehicles.map((v: any) => <option key={v.id} value={v.id}>{v.registrationNumber} - {v.model}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <button onClick={useCurrentLocation} disabled={locating} className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs font-medium text-primary hover:bg-primary/10 transition-colors disabled:opacity-50">
+              <MapPinned className="size-3.5" /> {locating ? "กำลังระบุตำแหน่ง..." : "ใช้ตำแหน่งปัจจุบัน"}
+            </button>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">ละติจูด *</label>
+                <input type="number" step="any" value={pointForm.latitude} onChange={(e) => setPointForm({ ...pointForm, latitude: e.target.value })} placeholder="เช่น 7.880400" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" />
+              </div>
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">ลองจิจูด *</label>
+                <input type="number" step="any" value={pointForm.longitude} onChange={(e) => setPointForm({ ...pointForm, longitude: e.target.value })} placeholder="เช่น 100.314800" className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">ความเร็ว (กม./ชม.)</label>
+                <input type="number" step="any" value={pointForm.speed} onChange={(e) => setPointForm({ ...pointForm, speed: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" />
+              </div>
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">ทิศทาง (0-360)</label>
+                <input type="number" step="any" value={pointForm.heading} onChange={(e) => setPointForm({ ...pointForm, heading: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" />
+              </div>
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">ความแม่นยำ (ม.)</label>
+                <input type="number" step="any" value={pointForm.accuracy} onChange={(e) => setPointForm({ ...pointForm, accuracy: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" />
+              </div>
+            </div>
+
+            {pointError && <div className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">⚠ {pointError}</div>}
+
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setShowAddPoint(false)} className="px-4 py-2 rounded-lg border border-input text-sm hover:bg-muted transition-colors">ยกเลิก</button>
+              <button onClick={savePoint} disabled={pointSaving || !pointForm.driverId || !pointForm.vehicleId} className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-50 transition-opacity">
+                {pointSaving ? "กำลังบันทึก..." : "บันทึกจุด GPS"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
