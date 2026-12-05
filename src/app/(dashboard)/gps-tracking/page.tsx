@@ -40,7 +40,7 @@ function MapComponent({ drivers }: { drivers: DriverLocation[] }) {
   return <div ref={mapRef} className="h-full w-full" />
 }
 
-function TripsTab({ session }: { session: any }) {
+function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; openFormSignal?: number; onFormOpened?: () => void }) {
   const isAdmin = session?.user?.role === "admin"
   const isDriver = session?.user?.role === "driver"
   const currentUserId = (session?.user as any)?.id
@@ -162,6 +162,13 @@ function TripsTab({ session }: { session: any }) {
     }
     setPinError(null); setSaveError(null); setShowForm(true)
   }
+
+  useEffect(() => {
+    if (!openFormSignal) return
+    openForm()
+    onFormOpened?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openFormSignal])
 
   const handleSave = async () => {
     if (!form.driverId || !form.vehicleId) return
@@ -618,6 +625,7 @@ function FuelManagement({ session }: { session: any }) {
 export default function GPSTrackingPage() {
   const { data: session } = useSession()
   const [tab, setTab] = useState<"map" | "trips" | "fuel">("map")
+  const [tripFormSignal, setTripFormSignal] = useState(0)
   const [locations, setLocations] = useState<DriverLocation[]>([])
   const [loading, setLoading] = useState(true)
   const [autoRefresh, setAutoRefresh] = useState(true)
@@ -738,7 +746,10 @@ export default function GPSTrackingPage() {
         <div><h1 className="text-xl font-bold text-card-foreground">ติดตามรถ GPS</h1><p className="text-sm text-muted-foreground">ติดตามตำแหน่งรถแบบเรียลไทม์</p></div>
         {tab === "map" && (
           <div className="flex items-center gap-2">
-            <button onClick={openAddPoint} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity">
+            <button onClick={() => { setTab("trips"); setTripFormSignal(1) }} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity">
+              <Plus className="size-3" /> บันทึกการเดินทาง
+            </button>
+            <button onClick={openAddPoint} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted transition-colors">
               <Plus className="size-3" /> เพิ่มจุด GPS
             </button>
             <button onClick={() => setAutoRefresh(!autoRefresh)} className={cn("inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs transition-colors", autoRefresh ? "border-success/30 bg-success/10 text-success" : "border-border text-muted-foreground")}><RefreshCw className={cn("size-3", autoRefresh && "animate-spin")} /> {autoRefresh ? "อัตโนมัติ (30 วินาที)" : "ปิด"}</button>
@@ -801,7 +812,7 @@ export default function GPSTrackingPage() {
         </>
       )}
 
-      {tab === "trips" && <TripsTab session={session} />}
+      {tab === "trips" && <TripsTab session={session} openFormSignal={tripFormSignal} onFormOpened={() => setTripFormSignal(0)} />}
       {tab === "fuel" && <FuelManagement session={session} />}
 
       {showAddPoint && (
