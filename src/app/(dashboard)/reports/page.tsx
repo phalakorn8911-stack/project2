@@ -1,8 +1,35 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { FileText, Printer, Truck, Wrench, Package, ClipboardCheck, TrendingUp } from "lucide-react"
+import { FileText, Printer, Truck, Wrench, Package, ClipboardCheck, TrendingUp, FileDown } from "lucide-react"
 import { cn } from "@/lib/utils"
+
+const statusLabels: Record<string, string> = {
+  AVAILABLE: "พร้อมใช้งาน",
+  IN_REPAIR: "กำลังซ่อม",
+  WAITING_PARTS: "รออะไหล่",
+  DUE_SOON: "ใกล้ถึงกำหนด",
+  OVERDUE: "เกินกำหนด",
+  OUT_OF_SERVICE: "ปลดประจำการชั่วคราว",
+  RETIRED: "ปลดประจำการ",
+}
+
+function csvEscape(value: unknown) {
+  return `"${String(value ?? "").replace(/"/g, '""')}"`
+}
+
+function downloadCsv(filename: string, rows: (string | number)[][]) {
+  const content = "\uFEFF" + rows.map((row) => row.map(csvEscape).join(",")).join("\r\n")
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
 
 export default function ReportsPage() {
   const [dashData, setDashData] = useState<any>(null)
@@ -47,6 +74,53 @@ export default function ReportsPage() {
   const availablePct = totalVehicles > 0 ? Math.round(((dashData?.vehicles?.available ?? 0) / totalVehicles) * 100) : 0
   const repairPct = totalVehicles > 0 ? Math.round((((dashData?.vehicles?.inRepair ?? 0) + (dashData?.vehicles?.waitingParts ?? 0)) / totalVehicles) * 100) : 0
 
+  const exportCsv = () => {
+    if (!dashData?.vehicles) return
+    const lists = dashData.vehicleLists ?? {}
+    const vehicleRows: (string | number)[][] = []
+    for (const key of ["available", "inRepair", "waitingParts", "dueSoon", "overdue"]) {
+      for (const v of lists[key] ?? []) {
+        vehicleRows.push([statusLabels[v.status] ?? v.status, v.registrationNumber, v.model, v.vehicleType])
+      }
+    }
+
+    const rows: (string | number)[][] = [
+      ["รายงานสถานภาพยานยนต์ ร.153 พัน.3"],
+      ["วันที่ส่งออก", new Date().toLocaleString("th-TH")],
+      [],
+      ["สรุปสถานะยานพาหนะ"],
+      ["รายการ", "จำนวน (คัน)", "เปอร์เซ็นต์"],
+      ["ยานพาหนะทั้งหมด", totalVehicles, "100%"],
+      ["พร้อมใช้งาน", dashData.vehicles.available ?? 0, `${availablePct}%`],
+      ["กำลังซ่อม", dashData.vehicles.inRepair ?? 0, ""],
+      ["รออะไหล่", dashData.vehicles.waitingParts ?? 0, ""],
+      ["ใกล้ถึงกำหนด", dashData.vehicles.dueSoon ?? 0, ""],
+      ["เกินกำหนด", dashData.vehicles.overdue ?? 0, ""],
+      [],
+      ["ใบงานซ่อมบำรุง"],
+      ["สถานะ", "จำนวน (งาน)"],
+      ["รอรับงาน", dashData.workOrders?.open ?? 0],
+      ["กำลังซ่อม", dashData.workOrders?.inProgress ?? 0],
+      ["รออะไหล่", dashData.workOrders?.waitingParts ?? 0],
+      ["ซ่อมเสร็จ", dashData.workOrders?.completed ?? 0],
+      ["ค่าอะไหล่สะสม (บาท)", dashData.totalPartsCost ?? 0],
+      [],
+      ["การบำรุงรักษา"],
+      ["รายการ", "จำนวน"],
+      ["เกินรอบซ่อม", dashData.overdueSchedules ?? 0],
+      ["ใกล้ถึงกำหนด", dashData.dueSoonSchedules ?? 0],
+      ["รออนุมัติซ่อม", dashData.pendingRepairs ?? 0],
+      ["อะไหล่ใกล้หมด", dashData.lowStockCount ?? 0],
+      [],
+      ["รายชื่อรถแยกตามสถานะ"],
+      ["สถานะ", "ทะเบียน", "รุ่น", "ประเภทรถ"],
+      ...vehicleRows,
+    ]
+
+    const date = new Date().toISOString().slice(0, 10)
+    downloadCsv(`vehicle-status-report-${date}.csv`, rows)
+  }
+
   return (
     <div className="p-4 md:p-6 space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -54,13 +128,22 @@ export default function ReportsPage() {
           <h2 className="text-lg font-semibold text-foreground">รายงานสถานภาพยานยนต์</h2>
           <p className="text-sm text-muted-foreground">สรุปรายงานภาพรวมระบบ ร.153 พัน.3</p>
         </div>
-        <button
-          onClick={() => window.print()}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity print:hidden"
-        >
-          <Printer className="size-4" />
-          พิมพ์รายงาน
-        </button>
+        <div className="flex items-center gap-2 print:hidden">
+          <button
+            onClick={exportCsv}
+            className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-card text-sm font-medium hover:bg-muted transition-colors"
+          >
+            <FileDown className="size-4" />
+            ส่งออก CSV
+          </button>
+          <button
+            onClick={() => window.print()}
+            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity"
+          >
+            <Printer className="size-4" />
+            พิมพ์รายงาน / PDF
+          </button>
+        </div>
       </div>
 
       {dashData?.vehicles && (
