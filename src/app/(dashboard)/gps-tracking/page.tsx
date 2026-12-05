@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 
 interface GPSPoint { id: string; driverId: string; vehicleId: string; latitude: number; longitude: number; speed: number; heading: number; accuracy: number; recordedAt: string; first_name: string; last_name: string; registrationNumber: string }
 interface DriverLocation { driverId: string; firstName: string; lastName: string; vehicleId: string; registrationNumber: string; latitude: number; longitude: number; recordedAt: string; points: GPSPoint[]; distance: number; maxSpeed: number; avgSpeed: number }
-interface Trip { id: string; driverId: string; vehicleId: string; origin_tambon: string; origin_amphoe: string; origin_province: string; dest_tambon: string; dest_amphoe: string; dest_province: string; purpose: string; status: string; started_at: string; ended_at: string | null; distance_out: number; distance_return: number; total_distance: number; fuel_liters: number; first_name: string; last_name: string; rank: string; registrationNumber: string; brand: string; model: string }
+interface Trip { id: string; driverId: string; vehicleId: string; origin_tambon: string; origin_amphoe: string; origin_province: string; dest_tambon: string; dest_amphoe: string; dest_province: string; purpose: string; status: string; started_at: string; ended_at: string | null; distance_out: number; distance_return: number; total_distance: number; fuel_liters: number; model_fuel_rate: number | null; first_name: string; last_name: string; rank: string; registrationNumber: string; brand: string; model: string }
 
 function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371000; const dLat = ((lat2 - lat1) * Math.PI) / 180; const dLng = ((lng2 - lng1) * Math.PI) / 180
@@ -49,6 +49,7 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
   const [showForm, setShowForm] = useState(false)
   const [drivers, setDrivers] = useState<any[]>([])
   const [vehicles, setVehicles] = useState<any[]>([])
+  const [fuelRecords, setFuelRecords] = useState<any[]>([])
   const [saving, setSaving] = useState(false)
   const [gpsLocations, setGpsLocations] = useState<Map<string, any>>(new Map())
   const [pinning, setPinning] = useState<"origin" | "dest" | null>(null)
@@ -71,6 +72,33 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
   const [editError, setEditError] = useState<string | null>(null)
 
   const formTotalDistance = (parseFloat(form.distanceOut) || 0) + (parseFloat(form.distanceReturn) || 0)
+
+  const round2 = (n: number) => Math.round(n * 100) / 100
+
+  const rateForVehicle = (vehicleId: string): number => {
+    const own = fuelRecords.find((r: any) => r.vehicleId === vehicleId && Number(r.fuelRate) > 0)
+    if (own) return Number(own.fuelRate)
+    const vehicle = vehicles.find((v: any) => v.id === vehicleId)
+    if (!vehicle) return 0
+    const sameModel = fuelRecords.find((r: any) => r.brand === vehicle.brand && r.model === vehicle.model && Number(r.fuelRate) > 0)
+    return sameModel ? Number(sameModel.fuelRate) : 0
+  }
+
+  const tripFuel = (trip: Trip) => {
+    const stored = Number(trip.fuel_liters) || 0
+    if (stored > 0) return { liters: stored, rate: Number(trip.model_fuel_rate) || 0, calculated: false }
+    const rate = Number(trip.model_fuel_rate) || rateForVehicle(trip.vehicleId)
+    const total = Number(trip.total_distance) || 0
+    return { liters: rate > 0 ? total / rate : 0, rate, calculated: rate > 0 }
+  }
+
+  const formVehicle = vehicles.find((v: any) => v.id === form.vehicleId)
+  const formRate = form.vehicleId ? rateForVehicle(form.vehicleId) : 0
+  const formAutoFuel = formRate > 0 ? round2(formTotalDistance / formRate) : 0
+
+  const editTotalDistance = (parseFloat(editForm.distanceOut) || 0) + (parseFloat(editForm.distanceReturn) || 0)
+  const editRate = editingTrip ? (Number(editingTrip.model_fuel_rate) || rateForVehicle(editingTrip.vehicleId)) : 0
+  const editAutoFuel = editRate > 0 ? round2(editTotalDistance / editRate) : 0
 
   const reverseGeocode = async (lat: number, lng: number): Promise<{ tambon: string; amphoe: string; province: string }> => {
     try {
@@ -146,9 +174,11 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
     Promise.all([
       fetch("/api/drivers").then(r => r.ok ? r.json() : []).catch(() => []),
       fetch("/api/vehicles").then(r => r.ok ? r.json() : []).catch(() => []),
-    ]).then(([d, v]) => {
+      fetch("/api/fuel-consumption").then(r => r.ok ? r.json() : []).catch(() => []),
+    ]).then(([d, v, f]) => {
       setDrivers(Array.isArray(d) ? d : [])
       setVehicles(Array.isArray(v) ? v : [])
+      setFuelRecords(Array.isArray(f) ? f : [])
     })
   }, [])
 
@@ -181,7 +211,7 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
           ...form,
           distanceOut: Number(form.distanceOut) || 0,
           distanceReturn: Number(form.distanceReturn) || 0,
-          fuelLiters: Number(form.fuelLiters) || 0,
+          fuelLiters: formRate > 0 ? formAutoFuel : Number(form.fuelLiters) || 0,
         }),
       })
       if (!res.ok) {
@@ -216,7 +246,7 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
           id: editingTrip.id,
           distanceOut: Number(editForm.distanceOut) || 0,
           distanceReturn: Number(editForm.distanceReturn) || 0,
-          fuelLiters: Number(editForm.fuelLiters) || 0,
+          fuelLiters: editRate > 0 ? editAutoFuel : Number(editForm.fuelLiters) || 0,
         }),
       })
       if (!res.ok) {
@@ -250,10 +280,10 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
       const out = Number(t.distance_out) || 0
       const ret = Number(t.distance_return) || 0
       distance += Number(t.total_distance) || out + ret
-      fuel += Number(t.fuel_liters) || 0
+      fuel += tripFuel(t).liters
     }
     return { distance, fuel }
-  }, [trips])
+  }, [trips, fuelRecords, vehicles])
 
   return (
     <div className="space-y-4">
@@ -292,6 +322,7 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
             {activeTrips.map((trip) => {
               const gps = gpsLocations.get(trip.vehicleId)
               const elapsed = Math.floor((Date.now() - new Date(trip.started_at).getTime()) / 60000)
+              const tf = tripFuel(trip)
               return (
                 <div key={trip.id} className="rounded-lg border border-border bg-card p-4 space-y-3">
                   <div className="flex items-center justify-between">
@@ -299,6 +330,7 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
                       <Truck className="size-4 text-info" />
                       <span className="text-sm font-bold text-card-foreground">{trip.registrationNumber}</span>
                       <span className="text-xs text-muted-foreground">{trip.brand} {trip.model}</span>
+                      {tf.rate > 0 && <span className="rounded-full bg-info/10 px-1.5 py-0.5 text-[9px] font-medium text-info">⛽ {tf.rate} กม./ล.</span>}
                     </div>
                     <div className="flex items-center gap-2">
                       {gps && <span className="inline-flex items-center rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-medium text-success">GPS ทำงาน</span>}
@@ -324,7 +356,7 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
                     <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">ระยะทางไป</p><p className="text-xs font-semibold text-card-foreground">{Number(trip.distance_out || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.</p></div>
                     <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">ระยะทางกลับ</p><p className="text-xs font-semibold text-card-foreground">{Number(trip.distance_return || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.</p></div>
                     <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">รวมระยะทาง</p><p className="text-xs font-semibold text-success">{Number(trip.total_distance || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.</p></div>
-                    <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">น้ำมัน</p><p className="text-xs font-semibold text-warning">{Number(trip.fuel_liters || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} ล.</p></div>
+                    <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">น้ำมัน</p><p className="text-xs font-semibold text-warning">{tf.liters.toLocaleString("th-TH", { maximumFractionDigits: 2 })} ล.{tf.calculated && <span className="text-[8px] font-normal text-muted-foreground"> (คำนวณ)</span>}</p></div>
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                     <span>{trip.rank} {trip.first_name} {trip.last_name}</span>
@@ -348,7 +380,9 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
             <div className="px-4 py-8 text-center text-sm text-muted-foreground">ยังไม่มีประวัติ</div>
           ) : (
             <div className="divide-y divide-border">
-              {completedTrips.map((trip) => (
+              {completedTrips.map((trip) => {
+                const tf = tripFuel(trip)
+                return (
                 <div key={trip.id} className="px-4 py-3 hover:bg-muted/50 transition-colors">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
@@ -357,13 +391,14 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium text-card-foreground">{trip.registrationNumber}</span>
                           <span className="text-xs text-muted-foreground">{trip.brand} {trip.model}</span>
+                          {tf.rate > 0 && <span className="rounded-full bg-info/10 px-1.5 py-0.5 text-[9px] font-medium text-info">⛽ {tf.rate} กม./ล.</span>}
                         </div>
                         <p className="text-xs text-muted-foreground">{trip.rank} {trip.first_name} {trip.last_name}</p>
                         <p className="text-[10px] text-muted-foreground mt-0.5">
                           ไป {Number(trip.distance_out || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.
                           {" • "}กลับ {Number(trip.distance_return || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.
                           {" • "}<span className="text-success">รวม {Number(trip.total_distance || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.</span>
-                          {" • "}น้ำมัน {Number(trip.fuel_liters || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} ล.
+                          {" • "}น้ำมัน {tf.liters.toLocaleString("th-TH", { maximumFractionDigits: 2 })} ล.{tf.calculated && <span className="text-muted-foreground"> (คำนวณ)</span>}
                         </p>
                       </div>
                     </div>
@@ -377,7 +412,8 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
                     </div>
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>
@@ -465,7 +501,17 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
                 </div>
                 <div>
                   <label className="block text-[10px] text-muted-foreground mb-1">น้ำมันที่ใช้ (ลิตร)</label>
-                  <input type="number" min="0" step="0.1" value={form.fuelLiters} onChange={(e) => setForm({ ...form, fuelLiters: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+                  {formRate > 0 ? (
+                    <>
+                      <input readOnly value={formAutoFuel.toLocaleString("th-TH", { maximumFractionDigits: 2 })} className="w-full rounded-lg border border-input bg-muted px-3 py-2 text-sm font-semibold text-warning focus:outline-none" />
+                      <p className="mt-1 text-[9px] text-muted-foreground">คำนวณจากอัตราสิ้นเปลือง {formRate} กม./ล.{formVehicle ? ` ของ ${formVehicle.brand} ${formVehicle.model}` : ""}</p>
+                    </>
+                  ) : (
+                    <>
+                      <input type="number" min="0" step="0.1" value={form.fuelLiters} onChange={(e) => setForm({ ...form, fuelLiters: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+                      <p className="mt-1 text-[9px] text-warning">{form.vehicleId ? "ยังไม่มีอัตราสิ้นเปลืองของรุ่นนี้ — กรอกเอง" : "เลือกรถเพื่อคำนวณน้ำมันอัตโนมัติ"}</p>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -506,7 +552,17 @@ function TripsTab({ session, openFormSignal, onFormOpened }: { session: any; ope
               </div>
               <div>
                 <label className="block text-xs text-muted-foreground mb-1">น้ำมันที่ใช้ (ลิตร)</label>
-                <input type="number" min="0" step="0.1" value={editForm.fuelLiters} onChange={(e) => setEditForm({ ...editForm, fuelLiters: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+                {editRate > 0 ? (
+                  <>
+                    <input readOnly value={editAutoFuel.toLocaleString("th-TH", { maximumFractionDigits: 2 })} className="w-full rounded-lg border border-input bg-muted px-3 py-2 text-sm font-semibold text-warning focus:outline-none" />
+                    <p className="mt-1 text-[9px] text-muted-foreground">คำนวณจากอัตราสิ้นเปลือง {editRate} กม./ล. อัตโนมัติ</p>
+                  </>
+                ) : (
+                  <>
+                    <input type="number" min="0" step="0.1" value={editForm.fuelLiters} onChange={(e) => setEditForm({ ...editForm, fuelLiters: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+                    <p className="mt-1 text-[9px] text-warning">ยังไม่มีอัตราสิ้นเปลืองของรุ่นนี้ — กรอกเอง</p>
+                  </>
+                )}
               </div>
             </div>
             {editError && <div className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">⚠ {editError}</div>}
