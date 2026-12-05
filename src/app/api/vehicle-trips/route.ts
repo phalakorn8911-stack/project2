@@ -4,6 +4,12 @@ import { NextResponse } from "next/server"
 import { Client } from "pg"
 import { requireAuth } from "@/lib/api-auth"
 
+function toNonNegative(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return 0
+  const n = Number(value)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
 export async function GET(request: Request) {
   const { session, error } = await requireAuth()
   if (error) return error
@@ -38,14 +44,20 @@ export async function POST(request: Request) {
   const pg = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
   try {
     const body = await request.json()
-    const { driverId, vehicleId, originTambon, originAmphoe, originProvince, destTambon, destAmphoe, destProvince, purpose } = body
+    const { driverId, vehicleId, originTambon, originAmphoe, originProvince, destTambon, destAmphoe, destProvince, purpose, distanceOut, distanceReturn, fuelLiters } = body
     if (!driverId || !vehicleId) return NextResponse.json({ error: "กรุณากรอกข้อมูลให้ครบถ้วน" }, { status: 400 })
+    const dOut = toNonNegative(distanceOut)
+    const dReturn = toNonNegative(distanceReturn)
+    const fuel = toNonNegative(fuelLiters)
+    if (dOut === null || dReturn === null || fuel === null) {
+      return NextResponse.json({ error: "ระยะทาง/น้ำมันต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป" }, { status: 400 })
+    }
     await pg.connect()
     const id = crypto.randomUUID()
     await pg.query(
-      `INSERT INTO vehicle_trips (id, "driverId", "vehicleId", origin_tambon, origin_amphoe, origin_province, dest_tambon, dest_amphoe, dest_province, purpose)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [id, driverId, vehicleId, originTambon || "", originAmphoe || "", originProvince || "", destTambon || "", destAmphoe || "", destProvince || "", purpose || ""]
+      `INSERT INTO vehicle_trips (id, "driverId", "vehicleId", origin_tambon, origin_amphoe, origin_province, dest_tambon, dest_amphoe, dest_province, purpose, distance_out, distance_return, total_distance, fuel_liters)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [id, driverId, vehicleId, originTambon || "", originAmphoe || "", originProvince || "", destTambon || "", destAmphoe || "", destProvince || "", purpose || "", dOut, dReturn, dOut + dReturn, fuel]
     )
     return NextResponse.json({ id, message: "บันทึกสำเร็จ" }, { status: 201 })
   } catch (error) {
@@ -60,14 +72,31 @@ export async function PATCH(request: Request) {
   const pg = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
   try {
     const body = await request.json()
-    const { id, status: newStatus } = body
+    const { id, status: newStatus, distanceOut, distanceReturn, fuelLiters } = body
     if (!id) return NextResponse.json({ error: "ไม่พบรหัส" }, { status: 400 })
-    await pg.connect()
-    if (newStatus === "completed") {
-      await pg.query(`UPDATE vehicle_trips SET status = 'completed', "ended_at" = NOW(), "updatedAt" = NOW() WHERE id = $1`, [id])
-    } else {
-      await pg.query(`UPDATE vehicle_trips SET status = $2, "updatedAt" = NOW() WHERE id = $1`, [id, newStatus])
+    const hasDistanceUpdate = distanceOut !== undefined || distanceReturn !== undefined || fuelLiters !== undefined
+    if (!newStatus && !hasDistanceUpdate) {
+      return NextResponse.json({ error: "ไม่มีข้อมูลที่จะอัปเดต" }, { status: 400 })
     }
+    const dOut = distanceOut === undefined ? undefined : toNonNegative(distanceOut)
+    const dReturn = distanceReturn === undefined ? undefined : toNonNegative(distanceReturn)
+    const fuel = fuelLiters === undefined ? undefined : toNonNegative(fuelLiters)
+    if (dOut === null || dReturn === null || fuel === null) {
+      return NextResponse.json({ error: "ระยะทาง/น้ำมันต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป" }, { status: 400 })
+    }
+    await pg.connect()
+    await pg.query(
+      `UPDATE vehicle_trips SET
+         distance_out = COALESCE($2::double precision, distance_out),
+         distance_return = COALESCE($3::double precision, distance_return),
+         total_distance = COALESCE($2::double precision, distance_out) + COALESCE($3::double precision, distance_return),
+         fuel_liters = COALESCE($4::double precision, fuel_liters),
+         status = COALESCE($5::text, status),
+         "ended_at" = CASE WHEN $5::text = 'completed' THEN NOW() ELSE "ended_at" END,
+         "updatedAt" = NOW()
+       WHERE id = $1`,
+      [id, dOut ?? null, dReturn ?? null, fuel ?? null, newStatus ?? null]
+    )
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error("Update trip error:", error)

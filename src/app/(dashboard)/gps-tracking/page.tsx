@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 
 interface GPSPoint { id: string; driverId: string; vehicleId: string; latitude: number; longitude: number; speed: number; heading: number; accuracy: number; recordedAt: string; first_name: string; last_name: string; registrationNumber: string }
 interface DriverLocation { driverId: string; firstName: string; lastName: string; vehicleId: string; registrationNumber: string; latitude: number; longitude: number; recordedAt: string; points: GPSPoint[]; distance: number; maxSpeed: number; avgSpeed: number }
-interface Trip { id: string; driverId: string; vehicleId: string; origin_tambon: string; origin_amphoe: string; origin_province: string; dest_tambon: string; dest_amphoe: string; dest_province: string; purpose: string; status: string; started_at: string; ended_at: string | null; first_name: string; last_name: string; rank: string; registrationNumber: string; brand: string; model: string }
+interface Trip { id: string; driverId: string; vehicleId: string; origin_tambon: string; origin_amphoe: string; origin_province: string; dest_tambon: string; dest_amphoe: string; dest_province: string; purpose: string; status: string; started_at: string; ended_at: string | null; distance_out: number; distance_return: number; total_distance: number; fuel_liters: number; first_name: string; last_name: string; rank: string; registrationNumber: string; brand: string; model: string }
 
 function haversineDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371000; const dLat = ((lat2 - lat1) * Math.PI) / 180; const dLng = ((lng2 - lng1) * Math.PI) / 180
@@ -61,8 +61,16 @@ function TripsTab({ session }: { session: any }) {
     destTambon: "", destAmphoe: "", destProvince: "",
     originLat: 0, originLng: 0,
     destLat: 0, destLng: 0,
-    purpose: ""
+    purpose: "",
+    distanceOut: "", distanceReturn: "", fuelLiters: "",
   })
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [editingTrip, setEditingTrip] = useState<Trip | null>(null)
+  const [editForm, setEditForm] = useState({ distanceOut: "", distanceReturn: "", fuelLiters: "" })
+  const [editSaving, setEditSaving] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+
+  const formTotalDistance = (parseFloat(form.distanceOut) || 0) + (parseFloat(form.distanceReturn) || 0)
 
   const reverseGeocode = async (lat: number, lng: number): Promise<{ tambon: string; amphoe: string; province: string }> => {
     try {
@@ -148,20 +156,71 @@ function TripsTab({ session }: { session: any }) {
 
   const openForm = () => {
     if (isDriver && currentUserId) {
-      setForm({ driverId: currentUserId, vehicleId: "", originTambon: "", originAmphoe: "", originProvince: "", destTambon: "", destAmphoe: "", destProvince: "", originLat: 0, originLng: 0, destLat: 0, destLng: 0, purpose: "" })
+      setForm({ driverId: currentUserId, vehicleId: "", originTambon: "", originAmphoe: "", originProvince: "", destTambon: "", destAmphoe: "", destProvince: "", originLat: 0, originLng: 0, destLat: 0, destLng: 0, purpose: "", distanceOut: "", distanceReturn: "", fuelLiters: "" })
     } else {
-      setForm({ driverId: drivers[0]?.id || "", vehicleId: "", originTambon: "", originAmphoe: "", originProvince: "", destTambon: "", destAmphoe: "", destProvince: "", originLat: 0, originLng: 0, destLat: 0, destLng: 0, purpose: "" })
+      setForm({ driverId: drivers[0]?.id || "", vehicleId: "", originTambon: "", originAmphoe: "", originProvince: "", destTambon: "", destAmphoe: "", destProvince: "", originLat: 0, originLng: 0, destLat: 0, destLng: 0, purpose: "", distanceOut: "", distanceReturn: "", fuelLiters: "" })
     }
-    setPinError(null); setShowForm(true)
+    setPinError(null); setSaveError(null); setShowForm(true)
   }
 
   const handleSave = async () => {
     if (!form.driverId || !form.vehicleId) return
-    setSaving(true)
+    setSaving(true); setSaveError(null)
     try {
-      await fetch("/api/vehicle-trips", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) })
+      const res = await fetch("/api/vehicle-trips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          distanceOut: Number(form.distanceOut) || 0,
+          distanceReturn: Number(form.distanceReturn) || 0,
+          fuelLiters: Number(form.fuelLiters) || 0,
+        }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        setSaveError(data.error || "บันทึกไม่สำเร็จ")
+        return
+      }
       setShowForm(false); fetchTrips()
+    } catch {
+      setSaveError("ไม่สามารถบันทึกได้ - ตรวจสอบอินเทอร์เน็ต")
     } finally { setSaving(false) }
+  }
+
+  const openEdit = (trip: Trip) => {
+    setEditingTrip(trip)
+    setEditForm({
+      distanceOut: trip.distance_out ? String(trip.distance_out) : "",
+      distanceReturn: trip.distance_return ? String(trip.distance_return) : "",
+      fuelLiters: trip.fuel_liters ? String(trip.fuel_liters) : "",
+    })
+    setEditError(null)
+  }
+
+  const handleEditSave = async () => {
+    if (!editingTrip) return
+    setEditSaving(true); setEditError(null)
+    try {
+      const res = await fetch("/api/vehicle-trips", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingTrip.id,
+          distanceOut: Number(editForm.distanceOut) || 0,
+          distanceReturn: Number(editForm.distanceReturn) || 0,
+          fuelLiters: Number(editForm.fuelLiters) || 0,
+        }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        setEditError(data.error || "บันทึกไม่สำเร็จ")
+        return
+      }
+      setEditingTrip(null); fetchTrips()
+    } catch {
+      setEditError("ไม่สามารถบันทึกได้ - ตรวจสอบอินเทอร์เน็ต")
+    } finally { setEditSaving(false) }
   }
 
   const handleComplete = async (id: string) => {
@@ -178,6 +237,16 @@ function TripsTab({ session }: { session: any }) {
 
   const activeTrips = useMemo(() => trips.filter(t => t.status === "active"), [trips])
   const completedTrips = useMemo(() => trips.filter(t => t.status === "completed"), [trips])
+  const tripTotals = useMemo(() => {
+    let distance = 0, fuel = 0
+    for (const t of trips) {
+      const out = Number(t.distance_out) || 0
+      const ret = Number(t.distance_return) || 0
+      distance += Number(t.total_distance) || out + ret
+      fuel += Number(t.fuel_liters) || 0
+    }
+    return { distance, fuel }
+  }, [trips])
 
   return (
     <div className="space-y-4">
@@ -189,6 +258,21 @@ function TripsTab({ session }: { session: any }) {
         <button onClick={openForm} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 transition-opacity">
           <Plus className="size-3" /> บันทึกการเดินทาง
         </button>
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        <div className="rounded-xl border border-border bg-card p-3">
+          <div className="flex items-center gap-2 mb-1"><Navigation className="size-4 text-info" /><span className="text-xs text-muted-foreground">เที่ยวทั้งหมด</span></div>
+          <p className="text-2xl font-bold text-card-foreground">{trips.length}</p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-3">
+          <div className="flex items-center gap-2 mb-1"><Route className="size-4 text-success" /><span className="text-xs text-muted-foreground">รวมระยะทาง</span></div>
+          <p className="text-2xl font-bold text-success">{tripTotals.distance.toLocaleString("th-TH", { maximumFractionDigits: 1 })} <span className="text-sm font-normal">กม.</span></p>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-3">
+          <div className="flex items-center gap-2 mb-1"><Fuel className="size-4 text-warning" /><span className="text-xs text-muted-foreground">รวมน้ำมัน</span></div>
+          <p className="text-2xl font-bold text-card-foreground">{tripTotals.fuel.toLocaleString("th-TH", { maximumFractionDigits: 1 })} <span className="text-sm font-normal">ลิตร</span></p>
+        </div>
       </div>
 
       {activeTrips.length > 0 && (
@@ -211,6 +295,7 @@ function TripsTab({ session }: { session: any }) {
                     </div>
                     <div className="flex items-center gap-2">
                       {gps && <span className="inline-flex items-center rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-medium text-success">GPS ทำงาน</span>}
+                      {isAdmin && <button onClick={() => openEdit(trip)} className="inline-flex items-center gap-1 rounded-lg bg-info/10 px-2 py-1 text-[10px] font-medium text-info hover:bg-info/20 transition-colors"><Pencil className="size-3" />ระยะทาง</button>}
                       {isAdmin && <button onClick={() => handleComplete(trip.id)} className="inline-flex items-center gap-1 rounded-lg bg-success/10 px-2 py-1 text-[10px] font-medium text-success hover:bg-success/20 transition-colors"><CheckCircle2 className="size-3" />จบภารกิจ</button>}
                     </div>
                   </div>
@@ -228,6 +313,12 @@ function TripsTab({ session }: { session: any }) {
                     </div>
                   </div>
                   {trip.purpose && <p className="text-xs text-muted-foreground">📋 {trip.purpose}</p>}
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">ระยะทางไป</p><p className="text-xs font-semibold text-card-foreground">{Number(trip.distance_out || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.</p></div>
+                    <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">ระยะทางกลับ</p><p className="text-xs font-semibold text-card-foreground">{Number(trip.distance_return || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.</p></div>
+                    <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">รวมระยะทาง</p><p className="text-xs font-semibold text-success">{Number(trip.total_distance || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.</p></div>
+                    <div className="rounded-lg bg-muted/50 p-1.5"><p className="text-[9px] text-muted-foreground">น้ำมัน</p><p className="text-xs font-semibold text-warning">{Number(trip.fuel_liters || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} ล.</p></div>
+                  </div>
                   <div className="flex items-center justify-between text-[10px] text-muted-foreground">
                     <span>{trip.rank} {trip.first_name} {trip.last_name}</span>
                     <span>⏱ {elapsed} นาที • {new Date(trip.started_at).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}</span>
@@ -261,6 +352,12 @@ function TripsTab({ session }: { session: any }) {
                           <span className="text-xs text-muted-foreground">{trip.brand} {trip.model}</span>
                         </div>
                         <p className="text-xs text-muted-foreground">{trip.rank} {trip.first_name} {trip.last_name}</p>
+                        <p className="text-[10px] text-muted-foreground mt-0.5">
+                          ไป {Number(trip.distance_out || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.
+                          {" • "}กลับ {Number(trip.distance_return || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.
+                          {" • "}<span className="text-success">รวม {Number(trip.total_distance || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} กม.</span>
+                          {" • "}น้ำมัน {Number(trip.fuel_liters || 0).toLocaleString("th-TH", { maximumFractionDigits: 1 })} ล.
+                        </p>
                       </div>
                     </div>
                     <div className="text-right flex items-center gap-2">
@@ -268,6 +365,7 @@ function TripsTab({ session }: { session: any }) {
                         <p className="text-xs text-muted-foreground">{trip.origin_amphoe} → {trip.dest_amphoe}</p>
                         <p className="text-[10px] text-muted-foreground">{new Date(trip.started_at).toLocaleDateString("th-TH")}</p>
                       </div>
+                      {isAdmin && <button onClick={() => openEdit(trip)} title="แก้ไขระยะทาง/น้ำมัน" className="text-muted-foreground hover:text-info transition-colors"><Pencil className="size-3" /></button>}
                       {isAdmin && <button onClick={() => handleDelete(trip.id)} className="text-muted-foreground hover:text-destructive transition-colors"><Trash2 className="size-3" /></button>}
                     </div>
                   </div>
@@ -343,10 +441,72 @@ function TripsTab({ session }: { session: any }) {
               <input value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="เช่น ขนส่งเสบียง, ลาดตระเวน..." />
             </div>
 
+            <div className="rounded-lg border border-border p-3 space-y-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-card-foreground"><Route className="size-4 text-info" /> ระยะทางและน้ำมัน</div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] text-muted-foreground mb-1">ระยะทางไป (กม.)</label>
+                  <input type="number" min="0" step="0.1" value={form.distanceOut} onChange={(e) => setForm({ ...form, distanceOut: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-muted-foreground mb-1">ระยะทางกลับ (กม.)</label>
+                  <input type="number" min="0" step="0.1" value={form.distanceReturn} onChange={(e) => setForm({ ...form, distanceReturn: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-muted-foreground mb-1">รวมระยะทาง (กม.)</label>
+                  <input readOnly value={formTotalDistance.toLocaleString("th-TH", { maximumFractionDigits: 1 })} className="w-full rounded-lg border border-input bg-muted px-3 py-2 text-sm font-semibold text-success focus:outline-none" />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-muted-foreground mb-1">น้ำมันที่ใช้ (ลิตร)</label>
+                  <input type="number" min="0" step="0.1" value={form.fuelLiters} onChange={(e) => setForm({ ...form, fuelLiters: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+                </div>
+              </div>
+            </div>
+
+            {saveError && <div className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">⚠ {saveError}</div>}
+
             <div className="flex justify-end gap-2">
               <button onClick={() => setShowForm(false)} className="px-4 py-2 rounded-lg border border-input text-sm hover:bg-muted transition-colors">ยกเลิก</button>
               <button onClick={handleSave} disabled={saving || !form.driverId || !form.vehicleId} className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-50 transition-opacity">
                 {saving ? "กำลังบันทึก..." : "บันทึก"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {editingTrip && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="bg-card rounded-xl border border-border shadow-xl w-full max-w-md mx-4 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-card-foreground">แก้ไขระยะทาง / น้ำมัน</h3>
+                <p className="text-xs text-muted-foreground">{editingTrip.registrationNumber} • {new Date(editingTrip.started_at).toLocaleDateString("th-TH")}</p>
+              </div>
+              <button onClick={() => setEditingTrip(null)} className="text-muted-foreground hover:text-foreground"><X className="size-5" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">ระยะทางไป (กม.)</label>
+                <input type="number" min="0" step="0.1" value={editForm.distanceOut} onChange={(e) => setEditForm({ ...editForm, distanceOut: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+              </div>
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">ระยะทางกลับ (กม.)</label>
+                <input type="number" min="0" step="0.1" value={editForm.distanceReturn} onChange={(e) => setEditForm({ ...editForm, distanceReturn: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+              </div>
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">รวมระยะทาง (กม.)</label>
+                <input readOnly value={((parseFloat(editForm.distanceOut) || 0) + (parseFloat(editForm.distanceReturn) || 0)).toLocaleString("th-TH", { maximumFractionDigits: 1 })} className="w-full rounded-lg border border-input bg-muted px-3 py-2 text-sm font-semibold text-success focus:outline-none" />
+              </div>
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">น้ำมันที่ใช้ (ลิตร)</label>
+                <input type="number" min="0" step="0.1" value={editForm.fuelLiters} onChange={(e) => setEditForm({ ...editForm, fuelLiters: e.target.value })} className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring/50" placeholder="0" />
+              </div>
+            </div>
+            {editError && <div className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">⚠ {editError}</div>}
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setEditingTrip(null)} className="px-4 py-2 rounded-lg border border-input text-sm hover:bg-muted transition-colors">ยกเลิก</button>
+              <button onClick={handleEditSave} disabled={editSaving} className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-50 transition-opacity">
+                {editSaving ? "กำลังบันทึก..." : "บันทึก"}
               </button>
             </div>
           </div>
