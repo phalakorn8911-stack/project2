@@ -13,6 +13,7 @@ export async function GET() {
       include: {
         vehicle: true,
         mechanic: true,
+        supervisor: true,
         repairRequest: true,
       },
       orderBy: { woNumber: "desc" },
@@ -31,6 +32,8 @@ export async function GET() {
         mechanicId: wo.mechanicId ?? null,
         mechanicName: wo.mechanic?.name ?? "-",
         mechanicPhotoUrl: wo.mechanic?.photoUrl ?? null,
+        supervisorId: wo.supervisorId ?? null,
+        supervisorName: wo.supervisor?.name ?? "-",
         status: wo.status,
       }))
     )

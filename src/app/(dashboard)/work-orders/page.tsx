@@ -20,6 +20,8 @@ interface WorkOrder {
   urgency: string
   status: WorkOrderStatus
   mechanicId: string | null
+  supervisorId: string | null
+  supervisorName: string
 }
 
 interface RepairTask {
@@ -291,8 +293,8 @@ export default function WorkOrdersPage() {
   const openEdit = (wo: WorkOrder) => {
     setEditWO(wo)
     setEditForm({
-      mechanicId: "",
-      supervisorId: "",
+      mechanicId: wo.mechanicId || "",
+      supervisorId: wo.supervisorId || "",
       woNumber: wo.woNumber,
       symptoms: wo.symptoms || "",
       diagnosis: wo.diagnosis || "",
@@ -569,7 +571,7 @@ export default function WorkOrdersPage() {
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button onClick={() => setEditWO(null)} className="px-4 py-2 rounded-lg border border-input text-sm hover:bg-muted transition-colors">ยกเลิก</button>
-              <button onClick={handleUpdate} disabled={saving || (!editForm.mechanicId && !editForm.supervisorId)} className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-50 transition-opacity">
+              <button onClick={handleUpdate} disabled={saving} className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-50 transition-opacity">
                 {saving ? "กำลังบันทึก..." : "บันทึก"}
               </button>
             </div>
