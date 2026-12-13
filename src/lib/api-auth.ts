@@ -24,6 +24,11 @@ export function canAdjustStock(role: string | undefined) {
   return isMechanicLike(role) || role === "parts_officer"
 }
 
+// จัดการข้อมูล/รูปภาพยานพาหนะ: ช่าง, ผู้ดูแลระบบ, นายทหารยานยนต์
+export function canManageVehicles(role: string | undefined) {
+  return isMechanicLike(role) || role === "vehicle_officer"
+}
+
 export async function requireAdmin() {
   const { session, error } = await requireAuth()
   if (error) return { session: null, error }

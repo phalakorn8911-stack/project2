@@ -35,19 +35,23 @@ export default function DriverGPSPage() {
   const sendPosition = useCallback(async (lat: number, lng: number, speed?: number, heading?: number, acc?: number) => {
     if (!driverId || !vehicleId) return
     try {
-      await fetch("/api/gps-tracking", {
+      const res = await fetch("/api/gps-tracking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ driverId, vehicleId, latitude: lat, longitude: lng, speed: speed || 0, heading: heading || 0, accuracy: acc || 0 }),
       })
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        throw new Error(data?.error ?? `ส่งพิกัดไม่สำเร็จ (${res.status})`)
+      }
       setLastUpdate(new Date().toLocaleTimeString("th-TH"))
       setPositionCount(prev => prev + 1)
       setStatus("connected")
       setAccuracy(acc ?? null)
       setError(null)
-    } catch {
+    } catch (err) {
       setStatus("error")
-      setError("ไม่สามารถส่งพิกัดได้ - ตรวจสอบอินเทอร์เน็ต")
+      setError(err instanceof Error ? err.message : "ไม่สามารถส่งพิกัดได้ - ตรวจสอบอินเทอร์เน็ต")
     }
   }, [driverId, vehicleId])
 

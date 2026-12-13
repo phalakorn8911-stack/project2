@@ -27,6 +27,38 @@ async function findUserByEmail(email: string) {
   }
 }
 
+const MAX_LOGIN_ATTEMPTS = 5
+const LOGIN_WINDOW_MS = 15 * 60 * 1000
+type LoginAttempt = { count: number; resetAt: number }
+const loginAttempts = new Map<string, LoginAttempt>()
+
+function isRateLimited(key: string) {
+  const entry = loginAttempts.get(key)
+  if (!entry) return false
+  if (Date.now() >= entry.resetAt) {
+    loginAttempts.delete(key)
+    return false
+  }
+  return entry.count >= MAX_LOGIN_ATTEMPTS
+}
+
+function recordLoginFailure(key: string) {
+  const now = Date.now()
+  const entry = loginAttempts.get(key)
+  if (!entry || now >= entry.resetAt) {
+    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS })
+  } else {
+    entry.count += 1
+  }
+  // กันหน่วยความจำโต: ล้างรายการที่หมดอายุเมื่อมีมากเกินไป
+  if (loginAttempts.size > 5000) {
+    for (const [k, v] of loginAttempts) {
+      if (now >= v.resetAt) loginAttempts.delete(k)
+    }
+    if (loginAttempts.size > 10000) loginAttempts.clear()
+  }
+}
+
 export const authOptions: NextAuthOptions = {
   providers: [
     CredentialsProvider({
@@ -42,17 +74,27 @@ export const authOptions: NextAuthOptions = {
 
         try {
           const email = credentials.email.trim().toLowerCase()
+
+          if (isRateLimited(email)) {
+            console.warn("[auth] too many login attempts:", email)
+            return null
+          }
+
           const user = await findUserByEmail(email)
 
           if (!user || user.status !== "ACTIVE") {
+            recordLoginFailure(email)
             return null
           }
 
           const isPasswordValid = await bcrypt.compare(credentials.password, user.password)
 
           if (!isPasswordValid) {
+            recordLoginFailure(email)
             return null
           }
+
+          loginAttempts.delete(email)
 
           return {
             id: user.id,
@@ -103,6 +145,7 @@ export const authOptions: NextAuthOptions = {
   },
   session: {
     strategy: "jwt",
+    maxAge: 8 * 60 * 60,
   },
   secret: process.env.NEXTAUTH_SECRET,
 }

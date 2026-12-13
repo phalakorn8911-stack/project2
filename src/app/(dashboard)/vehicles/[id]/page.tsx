@@ -66,6 +66,7 @@ export default function VehicleDetailPage() {
   const { data: session } = useSession()
   const myRole = (session?.user as any)?.role as string | undefined
   const canEditHistory = myRole === "admin" || myRole === "mechanic"
+  const canManagePhotos = ["admin", "commander", "mechanic", "head_mechanic", "vehicle_officer"].includes(myRole ?? "")
   const [vehicle, setVehicle] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -606,22 +607,24 @@ export default function VehicleDetailPage() {
             <h3 className="text-sm font-semibold text-card-foreground">รูปภาพยานพาหนะ</h3>
             <p className="text-xs text-muted-foreground">{photos.length} รูป</p>
           </div>
-          <label
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg bg-info/10 px-3 py-1.5 text-xs font-medium text-info cursor-pointer hover:bg-info/20 transition-colors",
-              uploading && "opacity-50 pointer-events-none"
-            )}
-          >
-            <Upload className="size-3.5" />
-            {uploading ? "กำลังอัปโหลด..." : "เพิ่มรูป"}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className="hidden"
-              onChange={handleUpload}
-            />
-          </label>
+          {canManagePhotos && (
+            <label
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg bg-info/10 px-3 py-1.5 text-xs font-medium text-info cursor-pointer hover:bg-info/20 transition-colors",
+                uploading && "opacity-50 pointer-events-none"
+              )}
+            >
+              <Upload className="size-3.5" />
+              {uploading ? "กำลังอัปโหลด..." : "เพิ่มรูป"}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={handleUpload}
+              />
+            </label>
+          )}
         </div>
         <div className="px-5 pb-5">
           {photos.length === 0 ? (
@@ -697,24 +700,26 @@ export default function VehicleDetailPage() {
                       alt="ยานพาหนะ"
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors opacity-0 group-hover:opacity-100 flex items-center justify-center gap-2">
-                      {!photo.isPrimary && (
+                    {canManagePhotos && (
+                      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors opacity-0 group-hover:opacity-100 flex items-center justify-center gap-2">
+                        {!photo.isPrimary && (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleSetPrimary(photo.id) }}
+                            className="size-7 rounded-full bg-white/90 text-foreground flex items-center justify-center hover:bg-white"
+                            title="ตั้งเป็นรูปหลัก"
+                          >
+                            <Star className="size-3.5" />
+                          </button>
+                        )}
                         <button
-                          onClick={(e) => { e.stopPropagation(); handleSetPrimary(photo.id) }}
-                          className="size-7 rounded-full bg-white/90 text-foreground flex items-center justify-center hover:bg-white"
-                          title="ตั้งเป็นรูปหลัก"
+                          onClick={(e) => { e.stopPropagation(); handleDelete(photo.id) }}
+                          className="size-7 rounded-full bg-white/90 text-destructive flex items-center justify-center hover:bg-white"
+                          title="ลบรูป"
                         >
-                          <Star className="size-3.5" />
+                          <Trash2 className="size-3.5" />
                         </button>
-                      )}
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleDelete(photo.id) }}
-                        className="size-7 rounded-full bg-white/90 text-destructive flex items-center justify-center hover:bg-white"
-                        title="ลบรูป"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
-                    </div>
+                      </div>
+                    )}
                     {photo.isPrimary && (
                       <div className="absolute top-1.5 left-1.5">
                         <span className="inline-flex items-center rounded-full bg-info px-1.5 py-0.5 text-[9px] font-medium text-white">

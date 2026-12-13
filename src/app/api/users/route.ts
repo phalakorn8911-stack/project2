@@ -8,11 +8,16 @@ import { requireAuth, isAdminLike } from "@/lib/api-auth"
 export async function GET(request: Request) {
   const { session, error } = await requireAuth()
   if (error) return error
+  const role = (session!.user as any).role
+  const isAdmin = isAdminLike(role)
   try {
     const url = new URL(request.url)
     
-    // GET /api/users?roles=true -> return roles only
+    // GET /api/users?roles=true -> return roles only (เฉพาะผู้ดูแลระบบ)
     if (url.searchParams.get("roles") === "true") {
+      if (!isAdmin) {
+        return NextResponse.json({ error: "ไม่มีสิทธิ์เข้าถึง" }, { status: 403 })
+      }
       const roles = await prisma.role.findMany({
         orderBy: { name: "asc" },
       })
@@ -23,6 +28,17 @@ export async function GET(request: Request) {
       include: { role: true, unit: true },
       orderBy: { name: "asc" },
     })
+
+    // ผู้ใช้ทั่วไปเห็นเฉพาะข้อมูลพื้นฐานที่จำเป็นต่อการเลือกช่าง/ผู้ดูแล
+    if (!isAdmin) {
+      return NextResponse.json(
+        users.map((u) => ({
+          id: u.id, name: u.name, rank: u.rank,
+          firstName: u.firstName, lastName: u.lastName,
+          role: u.role.name, photoUrl: u.photoUrl,
+        }))
+      )
+    }
 
     return NextResponse.json(
       users.map((u) => ({

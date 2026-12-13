@@ -3,11 +3,14 @@
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
 import { prisma } from "@/lib/prisma"
-import { requireAuth } from "@/lib/api-auth"
+import { requireAuth, canManageVehicles } from "@/lib/api-auth"
 
 export async function POST(request: Request) {
   const { session, error } = await requireAuth()
   if (error) return error
+  if (!canManageVehicles((session!.user as any).role)) {
+    return NextResponse.json({ error: "ไม่มีสิทธิ์จัดการรูปภาพยานพาหนะ" }, { status: 403 })
+  }
   try {
     const formData = await request.formData()
     const file = formData.get("file") as File | null
@@ -67,6 +70,9 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const { session, error } = await requireAuth()
   if (error) return error
+  if (!canManageVehicles((session!.user as any).role)) {
+    return NextResponse.json({ error: "ไม่มีสิทธิ์จัดการรูปภาพยานพาหนะ" }, { status: 403 })
+  }
   try {
     const { searchParams } = new URL(request.url)
     const photoId = searchParams.get("id")
@@ -97,6 +103,9 @@ export async function DELETE(request: Request) {
 export async function PATCH(request: Request) {
   const { session, error } = await requireAuth()
   if (error) return error
+  if (!canManageVehicles((session!.user as any).role)) {
+    return NextResponse.json({ error: "ไม่มีสิทธิ์จัดการรูปภาพยานพาหนะ" }, { status: 403 })
+  }
   try {
     const { photoId, vehicleId } = await request.json()
 

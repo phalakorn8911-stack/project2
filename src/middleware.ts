@@ -6,35 +6,35 @@ const roleAccess: Record<string, string[]> = {
   admin: [
     "/dashboard", "/vehicles", "/vehicle-types", "/units", "/drivers",
     "/maintenance-plans", "/work-orders", "/parts", "/reports",
-    "/ai-assistant", "/users", "/settings", "/notifications", "/gps-tracking", "/profile", "/download",
+    "/ai-assistant", "/users", "/settings", "/notifications", "/gps-tracking", "/profile", "/gps",
   ],
   // ผบ. = admin
   commander: [
     "/dashboard", "/vehicles", "/vehicle-types", "/units", "/drivers",
     "/maintenance-plans", "/work-orders", "/parts", "/reports",
-    "/ai-assistant", "/users", "/settings", "/notifications", "/gps-tracking", "/profile", "/download",
+    "/ai-assistant", "/users", "/settings", "/notifications", "/gps-tracking", "/profile", "/gps",
   ],
   mechanic: [
     "/dashboard", "/vehicles", "/drivers", "/maintenance-plans",
-    "/work-orders", "/parts", "/reports", "/ai-assistant", "/notifications", "/profile", "/download",
+    "/work-orders", "/parts", "/reports", "/ai-assistant", "/notifications", "/profile",
   ],
   // หัวหน้าช่าง = ช่าง
   head_mechanic: [
     "/dashboard", "/vehicles", "/drivers", "/maintenance-plans",
-    "/work-orders", "/parts", "/reports", "/ai-assistant", "/notifications", "/profile", "/download",
+    "/work-orders", "/parts", "/reports", "/ai-assistant", "/notifications", "/profile",
   ],
   driver: [
-    "/dashboard", "/vehicles", "/drivers", "/ai-assistant", "/notifications", "/profile", "/download",
+    "/dashboard", "/vehicles", "/drivers", "/ai-assistant", "/notifications", "/profile", "/gps",
   ],
   // นายทหารยานยนต์
   vehicle_officer: [
     "/dashboard", "/vehicles", "/vehicle-types", "/drivers", "/reports",
-    "/ai-assistant", "/notifications", "/profile", "/download",
+    "/ai-assistant", "/notifications", "/profile", "/gps",
   ],
   // นายทหารคลังอะไหล่
   parts_officer: [
     "/dashboard", "/parts", "/reports",
-    "/ai-assistant", "/notifications", "/profile", "/download",
+    "/ai-assistant", "/notifications", "/profile",
   ],
 }
 
@@ -89,6 +89,6 @@ export const config = {
     "/notifications/:path*",
     "/gps-tracking/:path*",
     "/profile/:path*",
-    "/download/:path*",
+    "/gps/:path*",
   ],
 }
