@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { Client } from "pg"
 import { requireAuth, isMechanicLike } from "@/lib/api-auth"
+import { notifyUsers, truncateText } from "@/lib/notifications"
 
 export async function GET() {
   const { session, error } = await requireAuth()
@@ -77,6 +78,41 @@ export async function POST(request: Request) {
 
     if (repairRequestId) {
       await pg.query(`UPDATE "repair_requests" SET "status" = 'WORK_ORDER_CREATED' WHERE id = $1`, [repairRequestId])
+    }
+
+    const actorId = session!.user.id
+    const vehicleRes = await pg.query('SELECT "registrationNumber" FROM vehicles WHERE id = $1', [vehicleId])
+    const registration = vehicleRes.rows[0]?.registrationNumber ?? "ไม่ทราบทะเบียน"
+    const summary = truncateText(symptoms || issueDescription)
+    const notified = new Set<string>()
+
+    if (mechanicId && mechanicId !== actorId) {
+      notified.add(mechanicId)
+      await notifyUsers([mechanicId], {
+        title: `ได้รับมอบหมายใบงาน ${woNumber}`,
+        message: `รถ ${registration}${summary ? ` — ${summary}` : ""}`,
+        type: "info",
+      })
+    }
+
+    if (supervisorId !== actorId && !notified.has(supervisorId)) {
+      await notifyUsers([supervisorId], {
+        title: `มีใบงานใหม่ ${woNumber}`,
+        message: `รถ ${registration}${summary ? ` — ${summary}` : ""}`,
+        type: "info",
+      })
+    }
+
+    if (repairRequestId) {
+      const rrRes = await pg.query('SELECT "requesterId", "requestNumber" FROM repair_requests WHERE id = $1', [repairRequestId])
+      const rr = rrRes.rows[0]
+      if (rr?.requesterId && rr.requesterId !== actorId) {
+        await notifyUsers([rr.requesterId], {
+          title: `สร้างใบสั่งซ่อมแล้ว ${woNumber}`,
+          message: `รถ ${registration} — คำขอ ${rr.requestNumber} ได้รับการเปิดใบงานซ่อมแล้ว`,
+          type: "success",
+        })
+      }
     }
 
     return NextResponse.json({ id: result.rows[0].id, woNumber: result.rows[0].woNumber, message: "สร้างใบสั่งซ่อมสำเร็จ" }, { status: 201 })

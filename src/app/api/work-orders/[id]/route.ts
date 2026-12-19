@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { Client } from "pg"
 import { requireAuth, isMechanicLike } from "@/lib/api-auth"
+import { notifyUsers, truncateText, workOrderStatusLabels } from "@/lib/notifications"
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { session, error } = await requireAuth()
@@ -15,6 +16,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   try {
     const { id } = await params
     const body = await request.json()
+
+    const current = await prisma.workOrder.findUnique({
+      where: { id },
+      select: {
+        woNumber: true,
+        status: true,
+        mechanicId: true,
+        supervisorId: true,
+        symptoms: true,
+        vehicle: { select: { registrationNumber: true } },
+        repairRequest: { select: { requesterId: true } },
+      },
+    })
+    if (!current) {
+      return NextResponse.json({ error: "ไม่พบใบงาน" }, { status: 404 })
+    }
 
     const updateData: any = {}
     if (body.status !== undefined) {
@@ -35,6 +52,46 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       where: { id },
       data: updateData,
     })
+
+    const actorId = session!.user.id
+    const registration = current.vehicle.registrationNumber
+    const notified = new Set<string>()
+
+    if (
+      body.mechanicId !== undefined &&
+      body.mechanicId &&
+      body.mechanicId !== current.mechanicId &&
+      body.mechanicId !== actorId
+    ) {
+      notified.add(body.mechanicId)
+      const summary = truncateText(current.symptoms)
+      await notifyUsers([body.mechanicId], {
+        title: `ได้รับมอบหมายใบงาน ${current.woNumber}`,
+        message: `รถ ${registration}${summary ? ` — ${summary}` : ""}`,
+        type: "info",
+      })
+    }
+
+    if (body.status !== undefined && body.status !== current.status) {
+      const label = workOrderStatusLabels[body.status] ?? body.status
+      const type =
+        body.status === "CANCELLED"
+          ? "warning"
+          : body.status === "COMPLETED" || body.status === "CLOSED"
+            ? "success"
+            : "info"
+      const targets = [
+        current.supervisorId,
+        current.mechanicId,
+        current.repairRequest?.requesterId,
+      ].filter((uid): uid is string => Boolean(uid) && uid !== actorId && !notified.has(uid!))
+
+      await notifyUsers(targets, {
+        title: `อัปเดตใบงาน ${current.woNumber}`,
+        message: `สถานะเปลี่ยนเป็น "${label}" — รถ ${registration}`,
+        type,
+      })
+    }
 
     return NextResponse.json({ id: wo.id, status: wo.status })
   } catch (error) {

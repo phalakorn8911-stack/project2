@@ -75,7 +75,10 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   }
   try {
     const { id } = await params
-    await prisma.user.delete({ where: { id } })
+    await prisma.$transaction([
+      prisma.notification.deleteMany({ where: { userId: id } }),
+      prisma.user.delete({ where: { id } }),
+    ])
     return NextResponse.json({ ok: true })
   } catch (error: any) {
     console.error("Delete user error:", error)

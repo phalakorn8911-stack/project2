@@ -27,17 +27,29 @@ export function Header({ onMenuToggle }: { onMenuToggle?: () => void }) {
   const router = useRouter()
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/notifications").then((r) => (r.ok ? r.json() : [])),
-      fetch("/api/parts/alerts").then((r) => (r.ok ? r.json() : { lowStock: [] })),
-    ])
-      .then(([notifData, alertData]) => {
-        const list = Array.isArray(notifData) ? notifData : []
-        const unread = list.filter((n: any) => !n.read).length
-        const lowStock = (alertData.lowStock ?? []).length
-        setUnreadCount(unread + lowStock)
-      })
-      .catch(() => setUnreadCount(0))
+    let active = true
+    const loadUnread = () => {
+      Promise.all([
+        fetch("/api/notifications").then((r) => (r.ok ? r.json() : [])),
+        fetch("/api/parts/alerts").then((r) => (r.ok ? r.json() : { lowStock: [] })),
+      ])
+        .then(([notifData, alertData]) => {
+          if (!active) return
+          const list = Array.isArray(notifData) ? notifData : []
+          const unread = list.filter((n: any) => !n.read).length
+          const lowStock = (alertData.lowStock ?? []).length
+          setUnreadCount(unread + lowStock)
+        })
+        .catch(() => {
+          if (active) setUnreadCount(0)
+        })
+    }
+    loadUnread()
+    const timer = setInterval(loadUnread, 60_000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
   }, [])
 
   useEffect(() => {

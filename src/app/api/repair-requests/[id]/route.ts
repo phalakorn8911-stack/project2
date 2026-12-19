@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireAuth } from "@/lib/api-auth"
+import { notifyUsers, repairRequestStatusLabels } from "@/lib/notifications"
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { session, error } = await requireAuth()
@@ -36,6 +37,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { id } = await params
     const body = await request.json()
 
+    const current = await prisma.repairRequest.findUnique({
+      where: { id },
+      select: {
+        requesterId: true,
+        status: true,
+        requestNumber: true,
+        vehicle: { select: { registrationNumber: true } },
+      },
+    })
+    if (!current) {
+      return NextResponse.json({ error: "ไม่พบรายการ" }, { status: 404 })
+    }
+
     const req = await prisma.repairRequest.update({
       where: { id },
       data: {
@@ -51,6 +65,26 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         requester: true,
       },
     })
+
+    if (
+      body.status !== undefined &&
+      body.status !== current.status &&
+      current.requesterId !== session!.user.id
+    ) {
+      const label = repairRequestStatusLabels[body.status] ?? body.status
+      const type =
+        body.status === "REJECTED"
+          ? "warning"
+          : body.status === "APPROVED" || body.status === "WORK_ORDER_CREATED"
+            ? "success"
+            : "info"
+
+      await notifyUsers([current.requesterId], {
+        title: `อัปเดตคำขอแจ้งซ่อม ${current.requestNumber}`,
+        message: `สถานะเปลี่ยนเป็น "${label}" — รถ ${current.vehicle.registrationNumber}`,
+        type,
+      })
+    }
 
     return NextResponse.json(req)
   } catch (error) {

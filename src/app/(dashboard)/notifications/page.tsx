@@ -43,16 +43,28 @@ export default function NotificationsPage() {
   const [markingAll, setMarkingAll] = useState(false)
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/notifications").then((r) => (r.ok ? r.json() : [])),
-      fetch("/api/parts/alerts").then((r) => (r.ok ? r.json() : { lowStock: [] })),
-    ])
-      .then(([notifData, alertData]) => {
-        setNotifications(Array.isArray(notifData) ? notifData : [])
-        setLowStockParts(alertData.lowStock ?? [])
-        setLoading(false)
-      })
-      .catch(() => setLoading(false))
+    let active = true
+    const load = () => {
+      Promise.all([
+        fetch("/api/notifications").then((r) => (r.ok ? r.json() : [])),
+        fetch("/api/parts/alerts").then((r) => (r.ok ? r.json() : { lowStock: [] })),
+      ])
+        .then(([notifData, alertData]) => {
+          if (!active) return
+          setNotifications(Array.isArray(notifData) ? notifData : [])
+          setLowStockParts(alertData.lowStock ?? [])
+          setLoading(false)
+        })
+        .catch(() => {
+          if (active) setLoading(false)
+        })
+    }
+    load()
+    const timer = setInterval(load, 60_000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
   }, [])
 
   const partsAsNotifications = lowStockParts.map((p) => ({

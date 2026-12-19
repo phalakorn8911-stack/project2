@@ -3,6 +3,7 @@
 import { NextResponse } from "next/server"
 import { Client } from "pg"
 import { requireAuth } from "@/lib/api-auth"
+import { notifyRoles, notifyUsers, truncateText, urgencyLabels } from "@/lib/notifications"
 
 export async function GET() {
   const { session, error } = await requireAuth()
@@ -59,6 +60,26 @@ export async function POST(request: Request) {
        RETURNING "id", "requestNumber"`,
       [id, requestNumber, vehicleId, requesterId, symptoms, systemCategory, urgency || "MEDIUM", mileage || 0, "PENDING", photoUrl || null]
     )
+
+    const vehicleRes = await pg.query('SELECT "registrationNumber" FROM vehicles WHERE id = $1', [vehicleId])
+    const registration = vehicleRes.rows[0]?.registrationNumber ?? "ไม่ทราบทะเบียน"
+    const urgencyCode = urgency || "MEDIUM"
+
+    await notifyRoles(
+      ["admin", "commander", "mechanic", "head_mechanic"],
+      {
+        title: `แจ้งซ่อมใหม่ ${requestNumber}`,
+        message: `รถ ${registration} — ${truncateText(symptoms)} (ความเร่งด่วน: ${urgencyLabels[urgencyCode] ?? urgencyCode})`,
+        type: urgencyCode === "HIGH" || urgencyCode === "EMERGENCY" ? "urgent" : "info",
+      },
+      [requesterId]
+    )
+
+    await notifyUsers([requesterId], {
+      title: "ส่งคำขอแจ้งซ่อมสำเร็จ",
+      message: `คำขอ ${requestNumber} ของรถ ${registration} ถูกส่งเข้าระบบแล้ว`,
+      type: "success",
+    })
 
     return NextResponse.json({ id: result.rows[0].id, requestNumber: result.rows[0].requestNumber, message: "สร้างบันทึกซ่อมสำเร็จ" }, { status: 201 })
   } catch (error: any) {
