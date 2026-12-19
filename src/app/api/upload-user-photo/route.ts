@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic"
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
 import { prisma } from "@/lib/prisma"
-import { requireAuth } from "@/lib/api-auth"
+import { requireAuth, isAdminLike } from "@/lib/api-auth"
 
 export async function POST(request: Request) {
   const { session, error } = await requireAuth()
@@ -15,6 +15,12 @@ export async function POST(request: Request) {
 
     if (!file || !userId) {
       return NextResponse.json({ error: "กรุณาเลือกไฟล์และระบุผู้ใช้" }, { status: 400 })
+    }
+
+    // เฉพาะเจ้าของบัญชีหรือผู้ดูแลระบบเท่านั้นที่เปลี่ยนรูปได้
+    const role = (session!.user as any).role
+    if (!isAdminLike(role) && session!.user.id !== userId) {
+      return NextResponse.json({ error: "ไม่มีสิทธิ์แก้ไขรูปของผู้ใช้อื่น" }, { status: 403 })
     }
 
     const allowed = ["image/jpeg", "image/png", "image/webp"]
@@ -81,6 +87,12 @@ export async function DELETE(request: Request) {
 
     if (!userId) {
       return NextResponse.json({ error: "กรุณาระบุผู้ใช้" }, { status: 400 })
+    }
+
+    // เฉพาะเจ้าของบัญชีหรือผู้ดูแลระบบเท่านั้นที่ลบรูปได้
+    const role = (session!.user as any).role
+    if (!isAdminLike(role) && session!.user.id !== userId) {
+      return NextResponse.json({ error: "ไม่มีสิทธิ์แก้ไขรูปของผู้ใช้อื่น" }, { status: 403 })
     }
 
     let photoUrl: string | null = null
